@@ -69,7 +69,7 @@
   "homepage": "https://www.ayrshare.com",
   "scripts": {
     "build": "rollup index.js --file index.cjs --format cjs",
-    "test": "node --test test/byo.unit.cjs test/oauth2.unit.cjs",
+    "test": "node --test test/byo.unit.cjs test/oauth2.unit.cjs test/linksessions.unit.cjs",
     "prepublishOnly": "npm run build && git diff --exit-code -- index.cjs && npm test"
   },
   "dependencies": {

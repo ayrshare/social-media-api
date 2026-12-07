@@ -95,19 +95,17 @@ A request that carries the API Key pair doesn't start a move. Once one request m
 
 #### Linking X accounts
 
-`generateJWT` sends the same headers, so on an instance with `setTwitterOAuth2` set, the linking URL uses your X app with no extra fields. You can instead pass a pair in the body as `twitterClientId` and `twitterClientSecret`, for example to mint links for different X apps from one instance. When the body has a complete pair, the SDK leaves the instance's X headers off that one call, because the API refuses a pair sent in both the headers and the body (error `434`). The instance keeps its own pair for later calls.
+`createLinkSession` (see [Link Sessions](#link-sessions)) and the older `generateJWT` send the same headers, so on an instance with `setTwitterOAuth2` set, the linking URL uses your X app with no extra fields. You can instead pass a pair in the body as `twitterClientId` and `twitterClientSecret`, for example to create links for different X apps from one instance. When the body has a complete pair, the SDK leaves the instance's X headers off that one call, because the API refuses a pair sent in both the headers and the body (error `434`). The instance keeps its own pair for later calls.
 
 ``` javascript
-const jwt = await social.generateJWT({
-  domain: "ACME",
-  privateKey,
+const session = await social.createLinkSession({
   profileKey: "PROFILE_KEY",
   twitterClientId: process.env.X_CLIENT_ID,
   twitterClientSecret: process.env.X_CLIENT_SECRET
 });
 ```
 
-After the user links X, every X request still needs the headers. The deprecated `twitterApiKey` and `twitterApiSecret` body fields work the same way for the API Key pair. See the [Generate JWT docs](https://www.ayrshare.com/docs/apis/profiles/generate-jwt).
+After the user links X, every X request still needs the headers. The deprecated `twitterApiKey` and `twitterApiSecret` body fields work the same way for the API Key pair. See the [Create a Link Session docs](https://www.ayrshare.com/docs/apis/profiles/create-link-session).
 
 #### Errors
 
@@ -510,15 +508,40 @@ const unlinkResponse = await social.unlinkSocial({
   }).catch(console.error);
 ```
 
+### Link Sessions
+
+Create a URL your user opens to link their social accounts. A link session is the API's recommended way to create a linking URL: you can check whether it was used and revoke it before it expires. See the [create link session endpoint](https://www.ayrshare.com/docs/apis/profiles/create-link-session) for more details.
+
+``` javascript
+const session = await social.createLinkSession({
+    profileKey: "PROFILE_KEY", // optional: the profile to link, for this call only. Defaults to the key set with setProfileKey.
+    expiresIn: 60, // optional, needs the Max Pack: minutes the URL works, 5 by default, 2880 at most.
+    allowedSocial: ["twitter", "linkedin"], // optional: only show these networks.
+    // Optional: twitterClientId and twitterClientSecret. See "Linking X accounts" above.
+}).catch(console.error);
+// session.url is the linking URL. Send each one to a single user.
+// (With mode: "connect" and no network, the response has a token instead of a url.)
+// session.sessionId identifies the session.
+
+const state = await social.getLinkSession({ sessionId: session.sessionId, profileKey: "PROFILE_KEY" });
+// state.state is "pending", "active", "expired" or "revoked".
+
+await social.revokeLinkSession({ sessionId: session.sessionId, profileKey: "PROFILE_KEY" });
+```
+
+The three methods need a Profile-Key: pass `profileKey`, or call `setProfileKey` first. They return a rejected promise with a `TypeError`, and send nothing, if there is none, if `profileKey` is given but empty, or if `sessionId` isn't the 64-character ID that `createLinkSession` returned. `profileKey` is sent as the `Profile-Key` header, never in the body.
+
+Moving from `generateJWT`: call `createLinkSession` with the same fields and remove `privateKey`. The SDK doesn't send `privateKey`, `base64` or `verify` to this endpoint.
+
 ### Generate a JWT Url
 
-Generate a JWT Token and URL used for authorizing a user's access to the Social Account linking page. See the [generate JWT endpoint](https://www.ayrshare.com/docs/apis/profiles/generate-jwt) for more details.
+Generate a URL used for authorizing a user's access to the Social Account linking page. The API recommends [Link Sessions](#link-sessions) instead; `generateJWT` keeps working. See the [generate JWT endpoint](https://www.ayrshare.com/docs/apis/profiles/generate-jwt) for more details.
 
 ``` javascript
 const generateJWTResponse = await social.generateJWT({
-    domain: "ACME", // required
-    privateKey: "-----BEGIN RSA PRIVATE KEY...", // required
-    profileKey: "PROFILE_KEY", // required
+    profileKey: "PROFILE_KEY", // required. If you called setProfileKey, use the same key: the API uses the Profile-Key header.
+    domain: "ACME", // optional
+    // privateKey is no longer needed: the API ignores it.
     // Optional: twitterClientId and twitterClientSecret. See "Linking X accounts" above.
 }).catch(console.error);
 ```

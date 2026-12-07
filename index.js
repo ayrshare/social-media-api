@@ -129,6 +129,67 @@ const hasXCredentialPairInBody = (data) =>
         (data.twitterApiKey && data.twitterApiSecret))
   );
 
+// A copy of `headers` without the X credential headers when the body carries
+// its own complete pair, for the endpoints that read a pair from the body
+// (generateJWT and createLinkSession). A copy, so a subclass whose getHeaders
+// returns a shared or frozen object keeps its X headers for later calls.
+const xHeadersUnlessBodyPair = (headers, data) => {
+  const copy = { ...headers };
+  if (hasXCredentialPairInBody(data)) {
+    delete copy[X_OAUTH1_KEY_HEADER];
+    delete copy[X_OAUTH1_SECRET_HEADER];
+    delete copy[X_OAUTH2_ID_HEADER];
+    delete copy[X_OAUTH2_SECRET_HEADER];
+  }
+  return copy;
+};
+
+// The link-session endpoints need a Profile-Key header. A `profileKey` given
+// to the method is used for that call only. Once the field is given it must
+// be a usable key, so a missing value never falls back to the instance's key
+// and creates a link for the wrong profile. `in` also finds a profileKey that
+// comes from a class getter, not only an own property.
+const linkSessionHeaders = (method, headers, options) => {
+  const copy = { ...headers };
+  if ("profileKey" in options) {
+    if (!isNonEmptyString(options.profileKey)) {
+      throw new TypeError(`${method}: profileKey must be a non-empty string`);
+    }
+    copy["Profile-Key"] = options.profileKey.trim();
+  }
+  if (!isNonEmptyString(copy["Profile-Key"])) {
+    throw new TypeError(
+      `${method}: a Profile-Key is required: pass profileKey or call setProfileKey first`
+    );
+  }
+  return copy;
+};
+
+// The options argument of a link-session method: an object, or nothing.
+const linkSessionOptions = (method, options) => {
+  if (options === undefined || options === null) return {};
+  if (typeof options !== "object" || Array.isArray(options)) {
+    throw new TypeError(`${method}: the argument must be an object`);
+  }
+  return options;
+};
+
+// generateJWT fields that link sessions don't use. They are left out of the
+// body, so a private key passed by code moved from generateJWT isn't sent.
+const LEGACY_JWT_FIELDS = ["privateKey", "base64", "verify"];
+
+// A link session ID is the 64-character hexadecimal ID the API returns.
+// Checking it keeps any other value out of the request path.
+const LINK_SESSION_ID = /^[0-9a-f]{64}$/;
+const requireLinkSessionId = (method, sessionId) => {
+  if (typeof sessionId !== "string" || !LINK_SESSION_ID.test(sessionId)) {
+    throw new TypeError(
+      `${method}: sessionId must be the 64-character ID returned by createLinkSession`
+    );
+  }
+  return sessionId;
+};
+
 class SocialMediaAPI {
   constructor(apiKey) {
     this.apiKey = apiKey;
@@ -390,18 +451,78 @@ class SocialMediaAPI {
    * (`twitterClientId` and `twitterClientSecret`, or `twitterApiKey` and
    * `twitterApiSecret`). Then no X headers are sent on this call, so the body
    * pair is used and the instance keeps its own pair for later calls.
+   *
+   * The API recommends createLinkSession instead. This method keeps working.
    */
   generateJWT(data) {
-    // A copy, so a subclass whose getHeaders returns a shared or frozen
-    // object keeps its X headers for later calls.
-    const headers = { ...this.getHeaders() };
-    if (hasXCredentialPairInBody(data)) {
-      delete headers[X_OAUTH1_KEY_HEADER];
-      delete headers[X_OAUTH1_SECRET_HEADER];
-      delete headers[X_OAUTH2_ID_HEADER];
-      delete headers[X_OAUTH2_SECRET_HEADER];
-    }
-    return doPost("profiles/generateJWT", data, headers);
+    return doPost(
+      "profiles/generateJWT",
+      data,
+      xHeadersUnlessBodyPair(this.getHeaders(), data)
+    );
+  }
+
+  /**
+   * Create a link session: a linking URL for one User Profile, which you can
+   * check with getLinkSession and revoke with revokeLinkSession. The API
+   * recommends this over generateJWT.
+   *
+   * @param {object} [data] - The request body, passed to the API as is, for
+   *   example `expiresIn`, `allowedSocial` or `redirect`. Two fields are
+   *   handled by the SDK:
+   *   - `profileKey`: optional. Sent as the `Profile-Key` header for this
+   *     call only, instead of the key set with setProfileKey. It is not sent
+   *     in the body.
+   *   - `twitterClientId` and `twitterClientSecret` (or the deprecated
+   *     `twitterApiKey` and `twitterApiSecret`): as with generateJWT, a
+   *     complete pair in the body means no X headers are sent on this call.
+   *   - `privateKey`, `base64` and `verify`: generateJWT fields that link
+   *     sessions don't use. They are not sent.
+   * @returns {Promise<object>} The API response, with the `sessionId` and the
+   *   linking `url` (in connect mode without a `network`, a `token` instead
+   *   of a `url`). The promise rejects with a TypeError if there is no
+   *   Profile-Key, or `profileKey` is given but is not a non-empty string.
+   */
+  async createLinkSession(data) {
+    const options = linkSessionOptions("createLinkSession", data);
+    const { profileKey, ...body } = options;
+    for (const field of LEGACY_JWT_FIELDS) delete body[field];
+    const headers = linkSessionHeaders("createLinkSession", this.getHeaders(), options);
+    return doPost("profiles/link-sessions", body, xHeadersUnlessBodyPair(headers, body));
+  }
+
+  /**
+   * Get the state of a link session: pending, active, expired or revoked.
+   *
+   * @param {{ sessionId: string, profileKey?: string }} options - The
+   *   `sessionId` from createLinkSession, and optionally the `profileKey` of
+   *   the User Profile, used for this call only.
+   * @returns {Promise<object>} The API response. The promise rejects with a
+   *   TypeError if `sessionId` is not a 64-character ID, or there is no
+   *   Profile-Key.
+   */
+  async getLinkSession(options) {
+    const opts = linkSessionOptions("getLinkSession", options);
+    const id = requireLinkSessionId("getLinkSession", opts.sessionId);
+    const headers = linkSessionHeaders("getLinkSession", this.getHeaders(), opts);
+    return doGet(`profiles/link-sessions/${id}`, headers);
+  }
+
+  /**
+   * Revoke a link session, so its linking URL stops working.
+   *
+   * @param {{ sessionId: string, profileKey?: string }} options - The
+   *   `sessionId` from createLinkSession, and optionally the `profileKey` of
+   *   the User Profile, used for this call only.
+   * @returns {Promise<object>} The API response. The promise rejects with a
+   *   TypeError if `sessionId` is not a 64-character ID, or there is no
+   *   Profile-Key.
+   */
+  async revokeLinkSession(options) {
+    const opts = linkSessionOptions("revokeLinkSession", options);
+    const id = requireLinkSessionId("revokeLinkSession", opts.sessionId);
+    const headers = linkSessionHeaders("revokeLinkSession", this.getHeaders(), opts);
+    return doDelete(`profiles/link-sessions/${id}`, {}, headers);
   }
 
   unlinkSocial(data) {
