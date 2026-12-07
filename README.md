@@ -95,7 +95,7 @@ A request that carries the API Key pair doesn't start a move. Once one request m
 
 #### Linking X accounts
 
-`createLinkSession` (see [Link Sessions](#link-sessions)) and the older `generateJWT` send the same headers, so on an instance with `setTwitterOAuth2` set, the linking URL uses your X app with no extra fields. You can instead pass a pair in the body as `twitterClientId` and `twitterClientSecret`, for example to create links for different X apps from one instance. When the body has a complete pair, the SDK leaves the instance's X headers off that one call, because the API refuses a pair sent in both the headers and the body (error `434`). The instance keeps its own pair for later calls.
+`createLinkSession` (see [Link Sessions](#link-sessions)) and the older `generateJWT` send the same headers, so on an instance with `setTwitterOAuth2` set, the linking URL uses your X app with no extra fields. You can instead pass a pair in the body as `twitterClientId` and `twitterClientSecret`, for example to create links for different X apps from one instance. When the body has a complete pair, the SDK leaves the instance's X headers off that one call, because the API refuses the same kind of pair sent in both the headers and the body (error `434`). The instance keeps its own pair for later calls.
 
 ``` javascript
 const session = await social.createLinkSession({
@@ -529,7 +529,7 @@ const state = await social.getLinkSession({ sessionId: session.sessionId, profil
 await social.revokeLinkSession({ sessionId: session.sessionId, profileKey: "PROFILE_KEY" });
 ```
 
-The three methods need a Profile-Key: pass `profileKey`, or call `setProfileKey` first. They return a rejected promise with a `TypeError`, and send nothing, if there is none, if `profileKey` is given but empty, or if `sessionId` isn't the 64-character ID that `createLinkSession` returned. `profileKey` is sent as the `Profile-Key` header, never in the body.
+`createLinkSession` needs a Profile-Key: pass `profileKey`, or call `setProfileKey` first. `getLinkSession` and `revokeLinkSession` need only your API key, so you can check or revoke a session from any instance, and they send a Profile-Key only if you pass or set one. The methods return a rejected promise with a `TypeError`, and send nothing, if `createLinkSession` has no Profile-Key, if `profileKey` is given but empty, or if `sessionId` isn't the 64-character ID that `createLinkSession` returned. API errors come back as the response, as with the other methods. `profileKey` is sent as the `Profile-Key` header, never in the body.
 
 Moving from `generateJWT`: call `createLinkSession` with the same fields and remove `privateKey`. The SDK doesn't send `privateKey`, `base64` or `verify` to this endpoint.
 

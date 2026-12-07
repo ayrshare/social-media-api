@@ -109,7 +109,7 @@ const runSuite = (label, loadSDK) => {
     assert.deepEqual(data, { profileKey: " PK_CALL\n", expiresIn: 30 });
   });
 
-  test(`${label}: link-session methods reject before any request when there is no Profile-Key`, async () => {
+  test(`${label}: createLinkSession rejects before any request when there is no Profile-Key`, async () => {
     const SDK = await loadSDK();
     const s = new SDK("API_KEY");
     const calls = await withMockedGot(async () => {
@@ -117,16 +117,38 @@ const runSuite = (label, loadSDK) => {
         name: "TypeError",
         message: "createLinkSession: a Profile-Key is required: pass profileKey or call setProfileKey first"
       });
-      await assert.rejects(() => s.getLinkSession({ sessionId: SESSION_ID }), {
+    });
+    assert.equal(calls.length, 0);
+  });
+
+  test(`${label}: createLinkSession rejects a blank instance Profile-Key`, async () => {
+    const SDK = await loadSDK();
+    const s = new SDK("API_KEY").setProfileKey("   ");
+    const calls = await withMockedGot(async () => {
+      await assert.rejects(() => s.createLinkSession({ expiresIn: 30 }), {
         name: "TypeError",
-        message: /^getLinkSession: a Profile-Key is required/
-      });
-      await assert.rejects(() => s.revokeLinkSession({ sessionId: SESSION_ID }), {
-        name: "TypeError",
-        message: /^revokeLinkSession: a Profile-Key is required/
+        message: /^createLinkSession: a Profile-Key is required/
       });
     });
     assert.equal(calls.length, 0);
+  });
+
+  test(`${label}: getLinkSession and revokeLinkSession need only the API key`, async () => {
+    const SDK = await loadSDK();
+    const s = new SDK("API_KEY");
+    const calls = await withMockedGot(async () => {
+      await s.getLinkSession({ sessionId: SESSION_ID });
+      await s.revokeLinkSession({ sessionId: SESSION_ID });
+    });
+    assert.deepEqual(
+      calls.map((c) => c.method),
+      ["get", "delete"]
+    );
+    for (const { url, opts } of calls) {
+      assert.equal(url.split("?")[0], `${BASE}/${SESSION_ID}`);
+      assert.equal(opts.headers["Authorization"], "Bearer API_KEY");
+      assert.equal("Profile-Key" in opts.headers, false);
+    }
   });
 
   test(`${label}: a profileKey field without a usable value never falls back to the instance's key`, async () => {
@@ -291,6 +313,50 @@ const runSuite = (label, loadSDK) => {
       assert.equal(opts.headers[OAUTH2_ID_HEADER], "cid");
       assert.equal(opts.headers[OAUTH1_KEY_HEADER], "api_key");
     }
+  });
+
+  test(`${label}: a body pair removes X headers whatever their case`, async () => {
+    const SDK = await loadSDK();
+    class LowerCase extends SDK {
+      getHeaders() {
+        const out = {};
+        for (const [k, v] of Object.entries(super.getHeaders())) out[k.toLowerCase()] = v;
+        return out;
+      }
+    }
+    const s = new LowerCase("API_KEY")
+      .setProfileKey("PK")
+      .setTwitterByo("API_KEY_X", "API_SECRET_X")
+      .setTwitterOAuth2("CLIENT_ID", "CLIENT_SECRET");
+    const body = { twitterClientId: "BODY_ID", twitterClientSecret: "BODY_SECRET" };
+    const calls = await withMockedGot(async () => {
+      await s.createLinkSession({ ...body });
+      await s.generateJWT({ profileKey: "PK", ...body });
+    });
+    assert.equal(calls.length, 2);
+    for (const { opts } of calls) {
+      const names = Object.keys(opts.headers).map((k) => k.toLowerCase());
+      assert.equal(names.some((k) => k.startsWith("x-twitter-")), false);
+      assert.equal(opts.headers["authorization"], "Bearer API_KEY");
+    }
+    assert.equal(calls[0].opts.headers["profile-key"], "PK");
+  });
+
+  test(`${label}: a per-call profileKey replaces a Profile-Key header of any case`, async () => {
+    const SDK = await loadSDK();
+    class LowerCase extends SDK {
+      getHeaders() {
+        const out = {};
+        for (const [k, v] of Object.entries(super.getHeaders())) out[k.toLowerCase()] = v;
+        return out;
+      }
+    }
+    const s = new LowerCase("API_KEY").setProfileKey("PK_INSTANCE");
+    const calls = await withMockedGot(async () => {
+      await s.createLinkSession({ profileKey: "PK_CALL" });
+    });
+    const keys = Object.entries(calls[0].opts.headers).filter(([k]) => k.toLowerCase() === "profile-key");
+    assert.deepEqual(keys, [["Profile-Key", "PK_CALL"]]);
   });
 
   test(`${label}: createLinkSession leaves a frozen getHeaders object unchanged`, async () => {
