@@ -68,8 +68,9 @@
   },
   "homepage": "https://www.ayrshare.com",
   "scripts": {
-    "test": "node --test test/byo.unit.cjs",
-    "prepublishOnly": "npm test"
+    "build": "rollup index.js --file index.cjs --format cjs",
+    "test": "node --test test/byo.unit.cjs test/oauth2.unit.cjs",
+    "prepublishOnly": "npm run build && git diff --exit-code -- index.cjs && npm test"
   },
   "dependencies": {
     "datauri": "^4.1.0",

@@ -94,11 +94,43 @@ const doGet = (endpoint, headers, params) => {
     });
 };
 
+const X_OAUTH1_KEY_HEADER = "X-Twitter-OAuth1-Api-Key";
+const X_OAUTH1_SECRET_HEADER = "X-Twitter-OAuth1-Api-Secret";
+const X_OAUTH2_ID_HEADER = "X-Twitter-OAuth2-Client-Id";
+const X_OAUTH2_SECRET_HEADER = "X-Twitter-OAuth2-Client-Secret";
+
+// X credentials are only ever sent as a complete pair of non-empty strings:
+// the API refuses half a pair, and an empty header value is never useful.
+const isNonEmptyString = (value) =>
+  typeof value === "string" && value.trim() !== "";
+
+// Validate one X credential value and return it without surrounding
+// whitespace, so a value read with a trailing newline still works as a header.
+const requireCredential = (method, name, value) => {
+  if (!isNonEmptyString(value)) {
+    throw new TypeError(`${method}: ${name} must be a non-empty string`);
+  }
+  return value.trim();
+};
+
+// Whether a generateJWT body carries a complete X credential pair. The API
+// refuses a pair sent in both the headers and the body (error 434), and for
+// this endpoint a complete body pair is the one to use. Presence is checked
+// the way the API checks it, so a whitespace-only body value reaches the API
+// without headers and gets its "must be a non-empty string" error, not a 434.
+const hasXCredentialPairInBody = (data) =>
+  Boolean(
+    data &&
+      ((data.twitterClientId && data.twitterClientSecret) ||
+        (data.twitterApiKey && data.twitterApiSecret))
+  );
+
 class SocialMediaAPI {
   constructor(apiKey) {
     this.apiKey = apiKey;
     this.profileKey = null;
     this.twitterByo = null;
+    this.twitterOAuth2 = null;
   }
 
   getHeaders() {
@@ -111,9 +143,20 @@ class SocialMediaAPI {
       headers["Profile-Key"] = this.profileKey;
     }
 
-    if (this.twitterByo) {
-      headers["X-Twitter-OAuth1-Api-Key"] = this.twitterByo.apiKey;
-      headers["X-Twitter-OAuth1-Api-Secret"] = this.twitterByo.apiSecret;
+    const byo = this.twitterByo;
+    if (byo && isNonEmptyString(byo.apiKey) && isNonEmptyString(byo.apiSecret)) {
+      headers[X_OAUTH1_KEY_HEADER] = byo.apiKey;
+      headers[X_OAUTH1_SECRET_HEADER] = byo.apiSecret;
+    }
+
+    const oauth2 = this.twitterOAuth2;
+    if (
+      oauth2 &&
+      isNonEmptyString(oauth2.clientId) &&
+      isNonEmptyString(oauth2.clientSecret)
+    ) {
+      headers[X_OAUTH2_ID_HEADER] = oauth2.clientId;
+      headers[X_OAUTH2_SECRET_HEADER] = oauth2.clientSecret;
     }
 
     return headers;
@@ -125,37 +168,80 @@ class SocialMediaAPI {
   }
 
   /**
-   * Attach X/Twitter Bring-Your-Own-Keys (BYO/BYOK) consumer credentials to
-   * every subsequent request issued by this SDK instance.
+   * Send your X app's OAuth 2.0 Client ID and Client Secret on every later
+   * request from this SDK instance, as the `X-Twitter-OAuth2-Client-Id` and
+   * `X-Twitter-OAuth2-Client-Secret` headers.
    *
-   * Required for X/Twitter operations through Ayrshare as of March 31, 2026.
-   * Mirrors `set_twitter_byo` in the Python SDK (1.3.0).
+   * This is the X credential pair to use. X apps created on or after
+   * December 1, 2026 have only this pair. The Client ID is on your X app's
+   * Keys & Tokens page. X shows the Client Secret only once, when you set up
+   * user authentication.
    *
-   * @param {string} apiKey    X Developer App API Key (consumer key).
-   * @param {string} apiSecret X Developer App API Secret (consumer secret).
+   * It is independent of `setTwitterByo`. If both pairs are set, all four
+   * headers are sent, and Ayrshare decides which pair to use (see the README).
+   *
+   * @param {string} clientId     X app OAuth 2.0 Client ID.
+   * @param {string} clientSecret X app OAuth 2.0 Client Secret.
    * @returns {SocialMediaAPI} this, for chaining.
-   * @throws {TypeError} if either argument is missing, empty, whitespace, or
-   *   not a string. Catches the most common BYO migration footgun (passing
-   *   `undefined` from a missing env var) at call time.
+   * @throws {TypeError} if either value is missing, empty, only whitespace,
+   *   or not a string (for example `undefined` from a missing environment
+   *   variable). A pair set earlier is kept when this throws. Surrounding
+   *   whitespace is removed from both values.
    */
-  setTwitterByo(apiKey, apiSecret) {
-    if (typeof apiKey !== "string" || apiKey.trim() === "") {
-      throw new TypeError(
-        "setTwitterByo: apiKey must be a non-empty string"
-      );
-    }
-    if (typeof apiSecret !== "string" || apiSecret.trim() === "") {
-      throw new TypeError(
-        "setTwitterByo: apiSecret must be a non-empty string"
-      );
-    }
-    this.twitterByo = { apiKey, apiSecret };
+  setTwitterOAuth2(clientId, clientSecret) {
+    this.twitterOAuth2 = {
+      clientId: requireCredential("setTwitterOAuth2", "clientId", clientId),
+      clientSecret: requireCredential(
+        "setTwitterOAuth2",
+        "clientSecret",
+        clientSecret
+      )
+    };
     return this;
   }
 
   /**
-   * Remove any previously-set X/Twitter BYO headers. No-op if none were set.
-   * Mirrors `clear_twitter_byo` in the Python SDK (1.3.0).
+   * Stop sending the X OAuth 2.0 headers. No-op if none were set.
+   *
+   * @returns {SocialMediaAPI} this, for chaining.
+   */
+  clearTwitterOAuth2() {
+    this.twitterOAuth2 = null;
+    return this;
+  }
+
+  /**
+   * Send your X app's OAuth 1.0a API Key and API Secret on every later
+   * request from this SDK instance, as the `X-Twitter-OAuth1-Api-Key` and
+   * `X-Twitter-OAuth1-Api-Secret` headers.
+   *
+   * Mirrors `set_twitter_byo` in the Python SDK.
+   *
+   * @deprecated X turns OAuth 1.0a off for every app on January 31, 2027, and
+   *   X apps created on or after December 1, 2026 have no API Key and Secret.
+   *   Use `setTwitterOAuth2(clientId, clientSecret)` instead. This method keeps
+   *   working until then for X accounts linked with the API Key pair.
+   * @param {string} apiKey    X app API Key (consumer key).
+   * @param {string} apiSecret X app API Secret (consumer secret).
+   * @returns {SocialMediaAPI} this, for chaining.
+   * @throws {TypeError} if either value is missing, empty, only whitespace,
+   *   or not a string (for example `undefined` from a missing environment
+   *   variable). A pair set earlier is kept when this throws. Surrounding
+   *   whitespace is removed from both values.
+   */
+  setTwitterByo(apiKey, apiSecret) {
+    this.twitterByo = {
+      apiKey: requireCredential("setTwitterByo", "apiKey", apiKey),
+      apiSecret: requireCredential("setTwitterByo", "apiSecret", apiSecret)
+    };
+    return this;
+  }
+
+  /**
+   * Stop sending the X OAuth 1.0a headers. No-op if none were set. Call it
+   * when you switch to `setTwitterOAuth2`: an X account still on OAuth 1.0a
+   * moves to OAuth 2.0 only on a request without the API Key pair.
+   * Mirrors `clear_twitter_byo` in the Python SDK.
    *
    * @returns {SocialMediaAPI} this, for chaining.
    */
@@ -294,8 +380,24 @@ class SocialMediaAPI {
     return doGet("profiles", this.getHeaders(), params);
   }
 
+  /**
+   * Generate a JWT linking URL. The X credentials set on this instance are
+   * sent as headers, unless `data` carries a complete pair
+   * (`twitterClientId` and `twitterClientSecret`, or `twitterApiKey` and
+   * `twitterApiSecret`). Then no X headers are sent on this call, so the body
+   * pair is used and the instance keeps its own pair for later calls.
+   */
   generateJWT(data) {
-    return doPost("profiles/generateJWT", data, this.getHeaders());
+    // A copy, so a subclass whose getHeaders returns a shared or frozen
+    // object keeps its X headers for later calls.
+    const headers = { ...this.getHeaders() };
+    if (hasXCredentialPairInBody(data)) {
+      delete headers[X_OAUTH1_KEY_HEADER];
+      delete headers[X_OAUTH1_SECRET_HEADER];
+      delete headers[X_OAUTH2_ID_HEADER];
+      delete headers[X_OAUTH2_SECRET_HEADER];
+    }
+    return doPost("profiles/generateJWT", data, headers);
   }
 
   unlinkSocial(data) {

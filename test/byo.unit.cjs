@@ -241,10 +241,10 @@ test("transport: history sends BYO + Profile-Key headers (non-/post X-bound endp
   assert.ok(!url.includes("X-Twitter-OAuth1"));
 });
 
-// 419 x_credentials_required is the error users hit during the BYO migration
-// when they forget the headers entirely. The SDK swallows transport errors
-// and returns the response body to the caller — confirm the body surfaces
-// unchanged so callers can self-diagnose on `code` / `action` / `message`.
+// 419 x_credentials_required is the error users hit when they send no X
+// credentials. The SDK swallows transport errors and returns the response
+// body to the caller. Confirm the body surfaces unchanged so callers can
+// self-diagnose on `code` / `action` / `message`.
 test("transport: SDK surfaces 419 x_credentials_required body unchanged", async () => {
   const got = require("got");
   const originalGet = got.get;
@@ -253,10 +253,14 @@ test("transport: SDK surfaces 419 x_credentials_required body unchanged", async 
     status: "error",
     code: 419,
     message:
-      "X/Twitter operations require your own API credentials. Missing: " +
-      "X-Twitter-OAuth1-Api-Key, X-Twitter-OAuth1-Api-Secret. Please " +
-      "provide your X Developer App credentials in the request headers. " +
-      "See https://docs.ayrshare.com/x-api-setup for setup instructions.",
+      "X/Twitter operations require your own API credentials. Send your X " +
+      "app's Client ID and Client Secret in the X-Twitter-OAuth2-Client-Id " +
+      "and X-Twitter-OAuth2-Client-Secret headers. An X app created before " +
+      "December 1, 2026 can still send its X/Twitter API Key and API Secret " +
+      "in X-Twitter-OAuth1-Api-Key and X-Twitter-OAuth1-Api-Secret until " +
+      "January 31, 2027. If you already send the Client ID and Client " +
+      "Secret, link X again with them. See " +
+      "https://docs.ayrshare.com/x-api-setup for setup instructions.",
     resolution: { docs: "https://docs.ayrshare.com/x-api-setup" },
     platform: "twitter"
   };
@@ -270,7 +274,7 @@ test("transport: SDK surfaces 419 x_credentials_required body unchanged", async 
 
   let result;
   try {
-    // Caller forgot to call setTwitterByo — exactly the migration footgun.
+    // The caller set no X credentials on the instance.
     const s = new SocialMediaAPICjs("API_KEY");
     result = await s.history({ platform: "twitter" });
   } finally {
@@ -285,5 +289,43 @@ test("transport: SDK surfaces 419 x_credentials_required body unchanged", async 
   assert.equal(result.platform, "twitter");
   assert.match(result.message, /X-Twitter-OAuth1-Api-Key/);
   assert.match(result.message, /X-Twitter-OAuth1-Api-Secret/);
+  assert.match(result.message, /X-Twitter-OAuth2-Client-Id/);
+  assert.match(result.message, /X-Twitter-OAuth2-Client-Secret/);
   assert.equal(result.resolution.docs, "https://docs.ayrshare.com/x-api-setup");
 });
+
+// Backward compatibility for existing setTwitterByo users, on both builds:
+// the TypeError messages callers may match on, and that a failed call keeps
+// the pair set before it.
+for (const [label, loadSDK] of [
+  ["CJS", async () => SocialMediaAPICjs],
+  ["ESM", async () => (await import("../index.js")).default]
+]) {
+  test(`${label}: setTwitterByo TypeError messages are unchanged`, async () => {
+    const SDK = await loadSDK();
+    const s = new SDK("API_KEY");
+    assert.throws(() => s.setTwitterByo(undefined, "cs"), {
+      name: "TypeError",
+      message: "setTwitterByo: apiKey must be a non-empty string"
+    });
+    assert.throws(() => s.setTwitterByo("ck", ""), {
+      name: "TypeError",
+      message: "setTwitterByo: apiSecret must be a non-empty string"
+    });
+  });
+
+  test(`${label}: a failed setTwitterByo keeps the pair set before it`, async () => {
+    const SDK = await loadSDK();
+    const s = new SDK("API_KEY").setTwitterByo("ck", "cs");
+    assert.throws(() => s.setTwitterByo("ck_new", undefined), TypeError);
+    assert.equal(s.getHeaders()[BYO_KEY_HEADER], "ck");
+    assert.equal(s.getHeaders()[BYO_SECRET_HEADER], "cs");
+  });
+
+  test(`${label}: setTwitterByo removes surrounding whitespace`, async () => {
+    const SDK = await loadSDK();
+    const headers = new SDK("API_KEY").setTwitterByo(" ck\n", "cs\r\n").getHeaders();
+    assert.equal(headers[BYO_KEY_HEADER], "ck");
+    assert.equal(headers[BYO_SECRET_HEADER], "cs");
+  });
+}
