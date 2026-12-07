@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.4.0] Unreleased
+
+**What to do:** before January 31, 2027, replace `setTwitterByo(apiKey, apiSecret)` with `clearTwitterByo().setTwitterOAuth2(clientId, clientSecret)`, using the Client ID and Client Secret of the same X app. X turns OAuth 1.0a off for every app on that date, and X apps created on or after December 1, 2026 only have the OAuth 2.0 pair. The first request with only the OAuth 2.0 pair moves that X account to OAuth 2.0, and your other accounts linked with the same app move too, shortly after. Your users don't need to link X again. A request that still carries the API Key pair doesn't start a move. The README has the steps, including what to do if a move fails.
+
+- Added `setTwitterOAuth2(clientId, clientSecret)` and `clearTwitterOAuth2()`. When set, every request sends the `X-Twitter-OAuth2-Client-Id` and `X-Twitter-OAuth2-Client-Secret` headers. `setTwitterOAuth2` throws a `TypeError` if either value is missing, empty or not a string. Both methods are chainable.
+- Deprecated `setTwitterByo`, which sends the OAuth 1.0a `X-Twitter-OAuth1-Api-Key` and `X-Twitter-OAuth1-Api-Secret` headers. It keeps working until X turns OAuth 1.0a off on January 31, 2027. Its JSDoc marks it `@deprecated`, so editors that read JSDoc show it as deprecated. It logs nothing at run time. `clearTwitterByo` is not deprecated, since you call it to switch.
+- The two pairs are independent. If you set both, the SDK sends all four headers. The README explains which pair Ayrshare uses for each kind of X account.
+- `generateJWT` accepts `twitterClientId` and `twitterClientSecret` in the body. When the body has a complete X pair (or the deprecated `twitterApiKey` and `twitterApiSecret`), the SDK leaves the instance's X headers off that one call, so the API doesn't return error `434` for a pair sent in both places.
+- `setTwitterOAuth2` and `setTwitterByo` remove surrounding whitespace from both values, so a value read with a trailing newline works. The SDK never sends an X header with an empty value, or half a pair.
+- README: documented the OAuth 2.0 setup, moving from the API Key pair, which pair Ayrshare uses when both are sent, linking, and errors `419` and `556`. Corrected an earlier statement: `generateJWT` reads the X headers too, not only the body.
+- Under the hood: 60 new unit tests for the ESM and CommonJS builds, with mocked HTTP calls that check where each pair goes. `config.example.js` and the smoke tests take an optional `TWITTER_CLIENT_ID` and `TWITTER_CLIENT_SECRET`. `npm publish` now stops if `index.cjs` doesn't match a fresh build of `index.js`.
+
 ## [1.3.0] 2026-05-08
 
 Released alongside the [Python SDK 1.3.0 sibling release](https://github.com/ayrshare/social-post-api-python/pull/14). The two SDKs are intentional siblings — same header contract (`X-Twitter-OAuth1-Api-Key` / `X-Twitter-OAuth1-Api-Secret`), same enforcement date (March 31, 2026), same minimal 2-arg setter shape — just rendered in each language's idioms (`set_twitter_byo` in Python, `setTwitterByo` in Node).

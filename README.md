@@ -41,39 +41,79 @@ const SocialMediaAPI = require("social-media-api"); // or import SocialMediaAPI 
 const social = new SocialMediaAPI('Your API Key');
 ```
 
-### X/Twitter Bring-Your-Own-Keys (BYO)
+### X/Twitter Credentials (Bring Your Own Keys)
 
-As of **March 31, 2026**, X/Twitter operations through Ayrshare require your own X Developer App credentials. Once set, the SDK injects the required `X-Twitter-OAuth1-Api-Key` and `X-Twitter-OAuth1-Api-Secret` headers into **every X-bound request** — `post`, `history`, `delete`, `analyticsPost`, `analyticsSocial`, `postComment`, `replyComment`, etc. — not just `post`.
+X/Twitter calls through Ayrshare need your own X app's credentials on every request. Set them once on the SDK instance and every later request carries them, including `post`, `history`, `delete`, `analyticsPost`, `analyticsSocial`, `postComment` and `replyComment`.
 
-Keep your X consumer key and secret in environment variables or a secret manager. Never hardcode them or commit them to source control. Ayrshare does not store these credentials on its end.
+Use your X app's OAuth 2.0 **Client ID** and **Client Secret**. X apps created on or after December 1, 2026 have only this pair. X shows the Client Secret only once, when you set up user authentication for the app, and the **Keys & Tokens** page shows only its last few characters after that. The [X setup guide](https://www.ayrshare.com/docs/dashboard/connect-social-accounts/x-twitter-byo-keys) covers creating the app and the settings linking needs.
 
 ``` javascript
 const social = new SocialMediaAPI(API_KEY)
-  .setTwitterByo(process.env.X_API_KEY, process.env.X_API_SECRET);
+  .setTwitterOAuth2(process.env.X_CLIENT_ID, process.env.X_CLIENT_SECRET);
 
 await social.post({
-  post: "Hello from BYO",
+  post: "Hello from my own X app",
   platforms: ["twitter"]
 });
 ```
 
-After enabling BYO, `social.analyticsSocial({ platforms: ["twitter"] })` is a lightweight way to verify the headers are wired correctly — it does not create a post.
+`setTwitterOAuth2(clientId, clientSecret)` sends the `X-Twitter-OAuth2-Client-Id` and `X-Twitter-OAuth2-Client-Secret` headers. It throws a `TypeError` if either value is missing, empty or not a string, for example `undefined` from a missing environment variable, so the SDK never sends half a pair or an empty header. It removes surrounding whitespace, such as a trailing newline. `clearTwitterOAuth2()` stops sending the headers. Both return the instance, so you can chain them.
 
-Multi-tenant rotation:
+Keep the Client Secret in an environment variable or a secret manager, and never commit it. Don't create a new Client Secret after your users link X: each linked account would then have to link X again.
+
+Most accounts use one X app for every profile, so one pair per instance is enough. If one instance works with more than one X app, clear both pairs before you set the next app's pair. If the next `setTwitterOAuth2` call throws, the instance then sends no X credentials instead of the previous app's. If requests for different apps run at the same time, use one instance per app instead.
 
 ``` javascript
-social.setTwitterByo(tenantA.key, tenantA.secret);
+social.clearTwitterByo().clearTwitterOAuth2().setTwitterOAuth2(appA.clientId, appA.clientSecret);
 await social.post({ /* ... */ });
 
-social.clearTwitterByo().setTwitterByo(tenantB.key, tenantB.secret);
+social.clearTwitterByo().clearTwitterOAuth2().setTwitterOAuth2(appB.clientId, appB.clientSecret);
 await social.post({ /* ... */ });
 ```
 
-For multi-tenant flows that mint per-user JWT linking URLs, the `generateJWT` endpoint accepts the BYO consumer credentials as `twitterApiKey` and `twitterApiSecret` **body fields** (camelCase, JSON body — _not_ the `X-Twitter-OAuth1-*` headers, just on this one endpoint). Ayrshare encrypts them into the JWT. After the user links their X account through the resulting URL, every subsequent X-bound API call from the SDK still needs the two `X-Twitter-OAuth1-*` headers per request — the JWT body fields cover only the linking step. See the [Generate JWT docs](https://www.ayrshare.com/docs/apis/profiles/generate-jwt).
+#### Moving from the API Key and API Secret (OAuth 1.0a, deprecated)
 
-If a request comes back with `code: 419` and `action: "x_credentials_required"`, the SDK instance was missing both BYO headers — call `setTwitterByo(...)` before retrying. A `code: 400` with a message naming a specific header means only one of the two was sent (set both, not just one). See the [X/Twitter BYO setup guide](https://www.ayrshare.com/docs/dashboard/connect-social-accounts/x-twitter-byo-keys) for instructions on obtaining your X consumer key and secret.
+`setTwitterByo(apiKey, apiSecret)` still works. It sends your X app's OAuth 1.0a API Key and API Secret as `X-Twitter-OAuth1-Api-Key` and `X-Twitter-OAuth1-Api-Secret`. It is deprecated: X turns OAuth 1.0a off for every app on **January 31, 2027**, and apps created on or after December 1, 2026 don't have an API Key and API Secret. Until that date it keeps working for X accounts linked with the API Key pair. `clearTwitterByo()` removes the pair.
 
-This API mirrors `set_twitter_byo` / `clear_twitter_byo` in the [Python SDK 1.3.0](https://github.com/ayrshare/social-post-api-python/pull/14) — the two SDKs are sibling implementations of the same BYO header contract.
+To move, replace the API Key pair with the Client ID and Client Secret of the **same X app**:
+
+``` javascript
+social.clearTwitterByo().setTwitterOAuth2(process.env.X_CLIENT_ID, process.env.X_CLIENT_SECRET);
+```
+
+On the first request that carries only the OAuth 2.0 pair, Ayrshare moves the X account to OAuth 2.0. Your users don't need to link X again. Try one request first: until an account has moved, a request with only the OAuth 2.0 pair fails if the move fails. If it returns `556`, X is temporarily unavailable: call `setTwitterByo` again to keep posting, and try the move again later. If it returns `419`, call `setTwitterByo` again to keep posting, then check that the Client ID and Client Secret belong to the app the account was linked with and that OAuth 2.0 is set up for that app. A Client ID from a different X app can't move the account, and the account then needs to link X again with the new app. If you need a new Client Secret, create it before you switch, not after: once an account has moved, a new Client Secret means it must link X again. The setup guide's section [Move an Existing X App to OAuth 2.0](https://www.ayrshare.com/docs/dashboard/connect-social-accounts/x-twitter-byo-keys#move-an-existing-x-app-to-oauth-20) has the details.
+
+You can set both pairs on one instance. The SDK then sends all four headers, and Ayrshare decides which pair to use:
+
+| X account | Pair Ayrshare uses |
+| --- | --- |
+| Linked through OAuth 2.0 | The Client ID and Client Secret. They must match the app the account was linked with. The API Key pair is not checked. |
+| Linked through OAuth 1.0a | The API Key and API Secret. The account **does not move** to OAuth 2.0 while the API Key pair is on the request. |
+| Linking a new account | The Client ID and Client Secret. |
+
+A request that carries the API Key pair doesn't start a move. Once one request moves an account, your other X accounts linked with the same app move too, shortly after. Requests that carry both pairs keep working after the move. Keyword search, which this SDK doesn't wrap, still needs the API Key pair: if you call it directly, keep sending the API Key pair on those calls.
+
+#### Linking X accounts
+
+`generateJWT` sends the same headers, so on an instance with `setTwitterOAuth2` set, the linking URL uses your X app with no extra fields. You can instead pass a pair in the body as `twitterClientId` and `twitterClientSecret`, for example to mint links for different X apps from one instance. When the body has a complete pair, the SDK leaves the instance's X headers off that one call, because the API refuses a pair sent in both the headers and the body (error `434`). The instance keeps its own pair for later calls.
+
+``` javascript
+const jwt = await social.generateJWT({
+  domain: "ACME",
+  privateKey,
+  profileKey: "PROFILE_KEY",
+  twitterClientId: process.env.X_CLIENT_ID,
+  twitterClientSecret: process.env.X_CLIENT_SECRET
+});
+```
+
+After the user links X, every X request still needs the headers. The deprecated `twitterApiKey` and `twitterApiSecret` body fields work the same way for the API Key pair. See the [Generate JWT docs](https://www.ayrshare.com/docs/apis/profiles/generate-jwt).
+
+#### Errors
+
+`code: 419` with `action: "x_credentials_required"` means Ayrshare couldn't use the X credentials on the request: none were sent, they don't match the X app the account was linked with, or the account needs the other pair. Follow the `message`: send the pair it names, or link X again if it says so.
+
+`setTwitterByo` / `clearTwitterByo` mirror `set_twitter_byo` / `clear_twitter_byo` in the [Python SDK](https://github.com/ayrshare/social-post-api-python).
 
 ### History, Post, Delete Example
 
@@ -479,6 +519,7 @@ const generateJWTResponse = await social.generateJWT({
     domain: "ACME", // required
     privateKey: "-----BEGIN RSA PRIVATE KEY...", // required
     profileKey: "PROFILE_KEY", // required
+    // Optional: twitterClientId and twitterClientSecret. See "Linking X accounts" above.
 }).catch(console.error);
 ```
 
