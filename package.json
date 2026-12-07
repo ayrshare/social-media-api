@@ -72,10 +72,13 @@
     "prepublishOnly": "npm test"
   },
   "dependencies": {
-    "datauri": "^4.1.0",
     "got": "^11.8.6"
   },
   "devDependencies": {
+    "datauri": "^4.1.0",
     "rollup": "^4.17.2"
+  },
+  "overrides": {
+    "image-size": "~2.0.3"
   }
 }
