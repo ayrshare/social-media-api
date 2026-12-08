@@ -170,8 +170,8 @@ const testInstagramPost = async () => {
 
 /** Test Upload -  Video required*/
 const testVideoPost = async () => {
-  const datauri = require("datauri");
-  const content = await datauri("./test-video.mp4");
+  const { readFileSync } = require("fs");
+  const content = `data:video/mp4;base64,${readFileSync("./test-video.mp4").toString("base64")}`;
   const upload = await social.upload({
     file: content,
     fileName: "Test.mp4",
