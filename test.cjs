@@ -240,12 +240,9 @@ const testCreateandDelete = async () => {
 };
 
 const testGenerateJWT = async () => {
-  const fs = require("fs");
-  const privateKey = fs.readFileSync(`./private.key`, "utf8");
-
+  // The API no longer needs privateKey, so there is no private.key to read.
   const jwt = await social.generateJWT({
     domain: DOMAIN,
-    privateKey,
     profileKey: PROFILE_KEY
   });
 
