@@ -20,7 +20,7 @@ export default {
   TWITTER_CLIENT_ID: "",
   TWITTER_CLIENT_SECRET: "",
   // Deprecated: OAuth 1.0a API Key and API Secret (setTwitterByo). X turns
-  // OAuth 1.0a off on January 31, 2027.
+  // OAuth 1.0a off on March 31, 2027.
   TWITTER_CONSUMER_KEY: "",
   TWITTER_CONSUMER_SECRET: "",
   // Optional — Business Plan, only used by testGenerateJWT.

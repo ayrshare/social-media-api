@@ -61,7 +61,7 @@ if (oauth2Pair) {
   console.log("X OAuth 2.0 headers enabled (Client ID + Client Secret).");
 }
 if (oauth1Pair) {
-  // Deprecated: OAuth 1.0a ends on January 31, 2027.
+  // Deprecated: OAuth 1.0a ends on March 31, 2027.
   social.setTwitterByo(...oauth1Pair);
   console.log("X OAuth 1.0a headers enabled (API Key + API Secret).");
 }

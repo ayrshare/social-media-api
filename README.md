@@ -73,7 +73,7 @@ await social.post({ /* ... */ });
 
 #### Moving from the API Key and API Secret (OAuth 1.0a, deprecated)
 
-`setTwitterByo(apiKey, apiSecret)` still works. It sends your X app's OAuth 1.0a API Key and API Secret as `X-Twitter-OAuth1-Api-Key` and `X-Twitter-OAuth1-Api-Secret`. It is deprecated: X turns OAuth 1.0a off for every app on **January 31, 2027**, and apps created on or after December 1, 2026 don't have an API Key and API Secret. Until that date it keeps working for X accounts linked with the API Key pair. `clearTwitterByo()` removes the pair.
+`setTwitterByo(apiKey, apiSecret)` still works. It sends your X app's OAuth 1.0a API Key and API Secret as `X-Twitter-OAuth1-Api-Key` and `X-Twitter-OAuth1-Api-Secret`. It is deprecated: X turns OAuth 1.0a off for every app on **March 31, 2027**, and apps created on or after December 1, 2026 don't have an API Key and API Secret. Until that date it keeps working for X accounts linked with the API Key pair. `clearTwitterByo()` removes the pair.
 
 To move, replace the API Key pair with the Client ID and Client Secret of the **same X app**:
 

@@ -258,7 +258,7 @@ test("transport: SDK surfaces 419 x_credentials_required body unchanged", async 
       "and X-Twitter-OAuth2-Client-Secret headers. An X app created before " +
       "December 1, 2026 can still send its X/Twitter API Key and API Secret " +
       "in X-Twitter-OAuth1-Api-Key and X-Twitter-OAuth1-Api-Secret until " +
-      "January 31, 2027. If you already send the Client ID and Client " +
+      "March 31, 2027. If you already send the Client ID and Client " +
       "Secret, link X again with them. See " +
       "https://docs.ayrshare.com/x-api-setup for setup instructions.",
     resolution: { docs: "https://docs.ayrshare.com/x-api-setup" },

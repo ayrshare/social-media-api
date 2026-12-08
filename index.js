@@ -297,7 +297,7 @@ class SocialMediaAPI {
    *
    * Mirrors `set_twitter_byo` in the Python SDK.
    *
-   * @deprecated X turns OAuth 1.0a off for every app on January 31, 2027, and
+   * @deprecated X turns OAuth 1.0a off for every app on March 31, 2027, and
    *   X apps created on or after December 1, 2026 have no API Key and Secret.
    *   Use `setTwitterOAuth2(clientId, clientSecret)` instead. This method keeps
    *   working until then for X accounts linked with the API Key pair.
