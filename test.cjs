@@ -7,13 +7,15 @@ const SocialMediaAPI = require("./index.cjs");
  *   {
  *     "API_KEY": "your Ayrshare API key",
  *     "PROFILE_KEY": "optional — Business Plan profile key; omit if unused",
- *     "TWITTER_CONSUMER_KEY": "optional — X Developer App API Key (BYO)",
- *     "TWITTER_CONSUMER_SECRET": "optional — X Developer App API Secret (BYO)",
+ *     "TWITTER_CLIENT_ID": "optional: X app OAuth 2.0 Client ID",
+ *     "TWITTER_CLIENT_SECRET": "optional: X app OAuth 2.0 Client Secret",
+ *     "TWITTER_CONSUMER_KEY": "optional, deprecated: X app OAuth 1.0a API Key",
+ *     "TWITTER_CONSUMER_SECRET": "optional, deprecated: X app OAuth 1.0a API Secret",
  *     "DOMAIN": "optional — Business Plan domain (only for testGenerateJWT)"
  *   }
  *
- * X/Twitter posting requires BYO consumer credentials on the request
- * (`setTwitterByo`). See:
+ * X/Twitter calls need your own X app credentials on the request
+ * (`setTwitterOAuth2`). See:
  * https://www.ayrshare.com/docs/dashboard/connect-social-accounts/x-twitter-byo-keys
  */
 const config = require("./config.json");
@@ -21,6 +23,8 @@ const {
   API_KEY,
   PROFILE_KEY,
   DOMAIN,
+  TWITTER_CLIENT_ID,
+  TWITTER_CLIENT_SECRET,
   TWITTER_CONSUMER_KEY,
   TWITTER_CONSUMER_SECRET
 } = config;
@@ -30,15 +34,41 @@ if (PROFILE_KEY) {
   social.setProfileKey(PROFILE_KEY);
 }
 
-const ck = (TWITTER_CONSUMER_KEY || "").trim();
-const cs = (TWITTER_CONSUMER_SECRET || "").trim();
-if (ck && cs) {
-  social.setTwitterByo(ck, cs);
-  console.log("Twitter/X BYO headers enabled (consumer key + secret).");
-} else if (ck || cs) {
-  throw new Error(
-    "config.json: TWITTER_CONSUMER_KEY and TWITTER_CONSUMER_SECRET must " +
-      "be set together. Set both, or clear both to skip X/Twitter."
+// Each X credential pair must be complete. Half a pair is refused by the
+// API, so fail here instead of spending a real API call to find out.
+const pairFromConfig = (idName, id, secretName, secret) => {
+  const a = (id || "").trim();
+  const b = (secret || "").trim();
+  if (Boolean(a) !== Boolean(b)) {
+    throw new Error(
+      `config.json: ${idName} and ${secretName} must be set together. ` +
+        "Set both, or clear both."
+    );
+  }
+  return a ? [a, b] : null;
+};
+
+const oauth2Pair = pairFromConfig(
+  "TWITTER_CLIENT_ID", TWITTER_CLIENT_ID,
+  "TWITTER_CLIENT_SECRET", TWITTER_CLIENT_SECRET
+);
+const oauth1Pair = pairFromConfig(
+  "TWITTER_CONSUMER_KEY", TWITTER_CONSUMER_KEY,
+  "TWITTER_CONSUMER_SECRET", TWITTER_CONSUMER_SECRET
+);
+if (oauth2Pair) {
+  social.setTwitterOAuth2(...oauth2Pair);
+  console.log("X OAuth 2.0 headers enabled (Client ID + Client Secret).");
+}
+if (oauth1Pair) {
+  // Deprecated: OAuth 1.0a ends on March 31, 2027.
+  social.setTwitterByo(...oauth1Pair);
+  console.log("X OAuth 1.0a headers enabled (API Key + API Secret).");
+}
+if (oauth1Pair && oauth2Pair) {
+  console.warn(
+    "Both X pairs are set. An X account still on OAuth 1.0a keeps using the " +
+      "API Key pair and does not move to OAuth 2.0 while it is sent."
   );
 }
 
@@ -140,8 +170,8 @@ const testInstagramPost = async () => {
 
 /** Test Upload -  Video required*/
 const testVideoPost = async () => {
-  const datauri = require("datauri");
-  const content = await datauri("./test-video.mp4");
+  const { readFileSync } = require("fs");
+  const content = `data:video/mp4;base64,${readFileSync("./test-video.mp4").toString("base64")}`;
   const upload = await social.upload({
     file: content,
     fileName: "Test.mp4",
@@ -210,12 +240,9 @@ const testCreateandDelete = async () => {
 };
 
 const testGenerateJWT = async () => {
-  const fs = require("fs");
-  const privateKey = fs.readFileSync(`./private.key`, "utf8");
-
+  // The API no longer needs privateKey, so there is no private.key to read.
   const jwt = await social.generateJWT({
     domain: DOMAIN,
-    privateKey,
     profileKey: PROFILE_KEY
   });
 
