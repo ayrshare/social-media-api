@@ -95,7 +95,7 @@ A request that carries the API Key pair doesn't start a move. Once one request m
 
 #### Linking X accounts
 
-`createLinkSession` (see [Link Sessions](#link-sessions)) and the older `generateJWT` send the same headers, so on an instance with `setTwitterOAuth2` set, the linking URL uses your X app with no extra fields. You can instead pass a pair in the body as `twitterClientId` and `twitterClientSecret`, for example to create links for different X apps from one instance. When the body has a complete pair, the SDK leaves the instance's X headers off that one call, because the API refuses the same kind of pair sent in both the headers and the body (error `434`). The instance keeps its own pair for later calls.
+`createLinkSession` (see [Link Sessions](#link-sessions)) and the older `generateJWT` send the same headers, so on an instance with `setTwitterOAuth2` set, the linking URL uses your X app with no extra fields. You can instead pass a pair in the body as `twitterClientId` and `twitterClientSecret`, for example to create links for different X apps from one instance. When the body has a complete pair, the SDK leaves the instance's headers of that kind off that one call, because the API refuses the same kind of pair sent in both the headers and the body (error `434`). Headers of the other kind are still sent, so a body API Key pair doesn't stop a new account linking through your OAuth 2.0 app. The instance keeps its own pairs for later calls.
 
 ``` javascript
 const session = await social.createLinkSession({

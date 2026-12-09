@@ -117,36 +117,39 @@ const requireCredential = (method, name, value) => {
   return value.trim();
 };
 
-// Whether a generateJWT body carries a complete X credential pair. The API
-// refuses a pair sent in both the headers and the body (error 434), and for
-// this endpoint a complete body pair is the one to use. Presence is checked
-// the way the API checks it, so a whitespace-only body value reaches the API
-// without headers and gets its "must be a non-empty string" error, not a 434.
-const hasXCredentialPairInBody = (data) =>
-  Boolean(
-    data &&
-      ((data.twitterClientId && data.twitterClientSecret) ||
-        (data.twitterApiKey && data.twitterApiSecret))
-  );
+// The X credential headers to leave off a call whose body carries its own
+// pair, for the endpoints that read a pair from the body (generateJWT and
+// createLinkSession). The API refuses a pair of the same kind sent in both the
+// headers and the body (error 434), and it checks the OAuth 1.0a pair and the
+// OAuth 2.0 pair separately. So a complete body pair drops only the headers of
+// its own kind, and the instance's other pair is still sent. Presence is
+// checked the way the API checks it, so a whitespace-only body value reaches
+// the API without its headers and gets its "must be a non-empty string" error,
+// not a 434.
+const X_HEADER_KINDS = [
+  {
+    bodyFields: ["twitterClientId", "twitterClientSecret"],
+    headers: [X_OAUTH2_ID_HEADER, X_OAUTH2_SECRET_HEADER]
+  },
+  {
+    bodyFields: ["twitterApiKey", "twitterApiSecret"],
+    headers: [X_OAUTH1_KEY_HEADER, X_OAUTH1_SECRET_HEADER]
+  }
+];
 
-// A copy of `headers` without the X credential headers when the body carries
-// its own complete pair, for the endpoints that read a pair from the body
-// (generateJWT and createLinkSession). A copy, so a subclass whose getHeaders
-// returns a shared or frozen object keeps its X headers for later calls.
-// Header names are matched without regard to case, as HTTP does, so a
-// subclass that renames them to lower case is handled too.
-const X_CREDENTIAL_HEADERS = [
-  X_OAUTH1_KEY_HEADER,
-  X_OAUTH1_SECRET_HEADER,
-  X_OAUTH2_ID_HEADER,
-  X_OAUTH2_SECRET_HEADER
-].map((name) => name.toLowerCase());
+// A copy of `headers` without the X headers of each kind whose pair the body
+// carries in full. A copy, so a subclass whose getHeaders returns a shared or
+// frozen object keeps its X headers for later calls. Header names are matched
+// without regard to case, as HTTP does, so a subclass that renames them to
+// lower case is handled too.
 const xHeadersUnlessBodyPair = (headers, data) => {
   const copy = { ...headers };
-  if (hasXCredentialPairInBody(data)) {
-    for (const name of Object.keys(copy)) {
-      if (X_CREDENTIAL_HEADERS.includes(name.toLowerCase())) delete copy[name];
-    }
+  if (!data) return copy;
+  const drop = X_HEADER_KINDS.filter(({ bodyFields }) =>
+    bodyFields.every((field) => data[field])
+  ).flatMap(({ headers: names }) => names.map((name) => name.toLowerCase()));
+  for (const name of Object.keys(copy)) {
+    if (drop.includes(name.toLowerCase())) delete copy[name];
   }
   return copy;
 };
@@ -464,8 +467,9 @@ class SocialMediaAPI {
    * Generate a JWT linking URL. The X credentials set on this instance are
    * sent as headers, unless `data` carries a complete pair
    * (`twitterClientId` and `twitterClientSecret`, or `twitterApiKey` and
-   * `twitterApiSecret`). Then no X headers are sent on this call, so the body
-   * pair is used and the instance keeps its own pair for later calls.
+   * `twitterApiSecret`). Then the X headers of that kind are not sent on this
+   * call, so the body pair is used. Headers of the other kind are still sent,
+   * and the instance keeps its own pairs for later calls.
    *
    * The API recommends createLinkSession instead. This method keeps working.
    */
@@ -490,7 +494,8 @@ class SocialMediaAPI {
    *     in the body.
    *   - `twitterClientId` and `twitterClientSecret` (or the deprecated
    *     `twitterApiKey` and `twitterApiSecret`): as with generateJWT, a
-   *     complete pair in the body means no X headers are sent on this call.
+   *     complete pair in the body means the X headers of that kind are not
+   *     sent on this call. Headers of the other kind are still sent.
    *   - `privateKey`, `base64` and `verify`: generateJWT fields that link
    *     sessions don't use. They are not sent.
    * @returns {Promise<object>} The API response, with the `sessionId` and the

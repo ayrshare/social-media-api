@@ -269,7 +269,7 @@ const runSuite = (label, loadSDK) => {
     assert.equal(headers[OAUTH1_SECRET_HEADER], "api_secret");
   });
 
-  test(`${label}: createLinkSession with a body OAuth 2.0 pair sends no X headers on that call only`, async () => {
+  test(`${label}: createLinkSession with a body OAuth 2.0 pair drops only the OAuth 2.0 headers, on that call only`, async () => {
     const SDK = await loadSDK();
     const s = new SDK("API_KEY")
       .setProfileKey("PK")
@@ -281,20 +281,62 @@ const runSuite = (label, loadSDK) => {
     });
     assert.equal(calls[0].opts.json.twitterClientId, "cid_body");
     assert.equal(calls[0].opts.json.twitterClientSecret, "csecret_body");
-    noXHeaders(calls[0].opts.headers);
+    assert.equal(calls[0].opts.headers[OAUTH2_ID_HEADER], undefined);
+    assert.equal(calls[0].opts.headers[OAUTH2_SECRET_HEADER], undefined);
+    // The API checks each kind separately, so the API Key pair still goes.
+    assert.equal(calls[0].opts.headers[OAUTH1_KEY_HEADER], "api_key");
+    assert.equal(calls[0].opts.headers[OAUTH1_SECRET_HEADER], "api_secret");
     assert.equal(calls[0].opts.headers["Profile-Key"], "PK");
     assert.equal(calls[1].opts.headers[OAUTH2_ID_HEADER], "cid_instance");
     assert.equal(calls[1].opts.headers[OAUTH1_KEY_HEADER], "api_key");
   });
 
-  test(`${label}: createLinkSession with a body API Key pair sends no X headers`, async () => {
+  test(`${label}: createLinkSession with a body API Key pair keeps the instance's OAuth 2.0 headers`, async () => {
     const SDK = await loadSDK();
     const s = new SDK("API_KEY").setProfileKey("PK").setTwitterOAuth2("cid", "csecret");
     const calls = await withMockedGot(async () => {
       await s.createLinkSession({ twitterApiKey: "k_body", twitterApiSecret: "s_body" });
     });
     assert.equal(calls[0].opts.json.twitterApiKey, "k_body");
+    // Code moved from generateJWT with an old API Key body pair still links
+    // the new account through the instance's OAuth 2.0 app.
+    assert.equal(calls[0].opts.headers[OAUTH2_ID_HEADER], "cid");
+    assert.equal(calls[0].opts.headers[OAUTH2_SECRET_HEADER], "csecret");
+  });
+
+  test(`${label}: createLinkSession with both body pairs sends no X headers`, async () => {
+    const SDK = await loadSDK();
+    const s = new SDK("API_KEY")
+      .setProfileKey("PK")
+      .setTwitterByo("api_key", "api_secret")
+      .setTwitterOAuth2("cid", "csecret");
+    const calls = await withMockedGot(async () => {
+      await s.createLinkSession({
+        twitterApiKey: "k_body",
+        twitterApiSecret: "s_body",
+        twitterClientId: "cid_body",
+        twitterClientSecret: "csecret_body"
+      });
+    });
     noXHeaders(calls[0].opts.headers);
+    assert.equal(calls[0].opts.json.twitterApiKey, "k_body");
+    assert.equal(calls[0].opts.json.twitterClientId, "cid_body");
+  });
+
+  test(`${label}: createLinkSession with a body API Key pair drops only the API Key headers`, async () => {
+    const SDK = await loadSDK();
+    const s = new SDK("API_KEY")
+      .setProfileKey("PK")
+      .setTwitterByo("api_key", "api_secret")
+      .setTwitterOAuth2("cid", "csecret");
+    const calls = await withMockedGot(async () => {
+      await s.createLinkSession({ twitterApiKey: "k_body", twitterApiSecret: "s_body" });
+    });
+    const { headers } = calls[0].opts;
+    assert.equal(headers[OAUTH1_KEY_HEADER], undefined);
+    assert.equal(headers[OAUTH1_SECRET_HEADER], undefined);
+    assert.equal(headers[OAUTH2_ID_HEADER], "cid");
+    assert.equal(headers[OAUTH2_SECRET_HEADER], "csecret");
   });
 
   test(`${label}: createLinkSession with half a body pair keeps the instance's headers`, async () => {
@@ -315,7 +357,7 @@ const runSuite = (label, loadSDK) => {
     }
   });
 
-  test(`${label}: a body pair removes X headers whatever their case`, async () => {
+  test(`${label}: a body pair removes its own kind of X headers whatever their case`, async () => {
     const SDK = await loadSDK();
     class LowerCase extends SDK {
       getHeaders() {
@@ -336,7 +378,9 @@ const runSuite = (label, loadSDK) => {
     assert.equal(calls.length, 2);
     for (const { opts } of calls) {
       const names = Object.keys(opts.headers).map((k) => k.toLowerCase());
-      assert.equal(names.some((k) => k.startsWith("x-twitter-")), false);
+      assert.equal(names.some((k) => k.startsWith("x-twitter-oauth2-")), false);
+      assert.equal(opts.headers["x-twitter-oauth1-api-key"], "API_KEY_X");
+      assert.equal(opts.headers["x-twitter-oauth1-api-secret"], "API_SECRET_X");
       assert.equal(opts.headers["authorization"], "Bearer API_KEY");
     }
     assert.equal(calls[0].opts.headers["profile-key"], "PK");

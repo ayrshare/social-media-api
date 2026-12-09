@@ -328,7 +328,7 @@ const runTransportSuite = (label, loadSDK) => {
     assert.equal(opts.json.twitterClientSecret, undefined);
   });
 
-  test(`${label} transport: generateJWT with a body OAuth 2.0 pair sends no X headers on that call only`, async () => {
+  test(`${label} transport: generateJWT with a body OAuth 2.0 pair drops only the OAuth 2.0 headers, on that call only`, async () => {
     const SDK = await loadSDK();
     const s = new SDK("API_KEY")
       .setTwitterByo("api_key", "api_secret")
@@ -348,11 +348,13 @@ const runTransportSuite = (label, loadSDK) => {
     // The body pair is passed through unchanged.
     assert.equal(opts.json.twitterClientId, "cid_body");
     assert.equal(opts.json.twitterClientSecret, "csecret_body");
-    // No X header goes with it, so the API never sees a pair in both places
-    // (error 434). Authorization is unaffected.
-    for (const name of Object.keys(opts.headers)) {
-      assert.ok(!name.startsWith("X-Twitter-"), `unexpected ${name} on generateJWT`);
-    }
+    // No OAuth 2.0 header goes with it, so the API never sees that pair in
+    // both places (error 434). The API checks each kind separately, so the
+    // API Key pair still goes. Authorization is unaffected.
+    assert.equal(opts.headers[OAUTH2_ID_HEADER], undefined);
+    assert.equal(opts.headers[OAUTH2_SECRET_HEADER], undefined);
+    assert.equal(opts.headers[OAUTH1_KEY_HEADER], "api_key");
+    assert.equal(opts.headers[OAUTH1_SECRET_HEADER], "api_secret");
     assert.equal(opts.headers["Authorization"], "Bearer API_KEY");
 
     // The instance keeps its own pairs for later calls.
@@ -363,7 +365,7 @@ const runTransportSuite = (label, loadSDK) => {
     assert.equal(postCalls[0].opts.headers[OAUTH1_KEY_HEADER], "api_key");
   });
 
-  test(`${label} transport: generateJWT with a body API Key pair sends no X headers on that call`, async () => {
+  test(`${label} transport: generateJWT with a body API Key pair keeps the instance's OAuth 2.0 headers`, async () => {
     const SDK = await loadSDK();
     const calls = await withMockedGot("post", { status: "success" }, async () => {
       const s = new SDK("API_KEY").setTwitterOAuth2("cid_instance", "csecret_instance");
@@ -379,11 +381,13 @@ const runTransportSuite = (label, loadSDK) => {
     const { opts } = calls[0];
     assert.equal(opts.json.twitterApiKey, "api_key_body");
     assert.equal(opts.json.twitterApiSecret, "api_secret_body");
-    assert.equal(opts.headers[OAUTH2_ID_HEADER], undefined);
-    assert.equal(opts.headers[OAUTH2_SECRET_HEADER], undefined);
+    // A different kind of pair is not a 434, and a new account links through
+    // the OAuth 2.0 pair when both are sent.
+    assert.equal(opts.headers[OAUTH2_ID_HEADER], "cid_instance");
+    assert.equal(opts.headers[OAUTH2_SECRET_HEADER], "csecret_instance");
   });
 
-  test(`${label} transport: generateJWT for a setTwitterByo user with a body API Key pair sends no X headers`, async () => {
+  test(`${label} transport: generateJWT for a setTwitterByo user with a body API Key pair drops only the API Key headers`, async () => {
     const SDK = await loadSDK();
     const calls = await withMockedGot("post", { status: "success" }, async () => {
       // The same kind of pair in the headers and the body is what the API
@@ -402,16 +406,17 @@ const runTransportSuite = (label, loadSDK) => {
     assert.equal(calls.length, 1);
     const { opts } = calls[0];
     assert.equal(opts.json.twitterApiKey, "api_key_body");
-    for (const name of Object.keys(opts.headers)) {
-      assert.ok(!name.startsWith("X-Twitter-"), `unexpected ${name} on generateJWT`);
-    }
+    assert.equal(opts.headers[OAUTH1_KEY_HEADER], undefined);
+    assert.equal(opts.headers[OAUTH1_SECRET_HEADER], undefined);
+    assert.equal(opts.headers[OAUTH2_ID_HEADER], "cid");
+    assert.equal(opts.headers[OAUTH2_SECRET_HEADER], "csecret");
   });
 
-  test(`${label} transport: generateJWT for a setTwitterByo user with a body OAuth 2.0 pair sends no X headers`, async () => {
+  test(`${label} transport: generateJWT for a setTwitterByo user with a body OAuth 2.0 pair keeps the API Key headers`, async () => {
     const SDK = await loadSDK();
     const calls = await withMockedGot("post", { status: "success" }, async () => {
-      // A complete body pair of either kind decides the link, so the
-      // instance's API Key pair is left off this call too.
+      // Only a pair of the same kind is refused with 434, so the
+      // instance's API Key pair still goes.
       const s = new SDK("API_KEY").setTwitterByo("api_key", "api_secret");
       await s.generateJWT({
         domain: "ACME",
@@ -424,8 +429,8 @@ const runTransportSuite = (label, loadSDK) => {
     assert.equal(calls.length, 1);
     const { opts } = calls[0];
     assert.equal(opts.json.twitterClientId, "cid_body");
-    assert.equal(opts.headers[OAUTH1_KEY_HEADER], undefined);
-    assert.equal(opts.headers[OAUTH1_SECRET_HEADER], undefined);
+    assert.equal(opts.headers[OAUTH1_KEY_HEADER], "api_key");
+    assert.equal(opts.headers[OAUTH1_SECRET_HEADER], "api_secret");
   });
 
   test(`${label} transport: generateJWT with half a body pair keeps the instance's headers`, async () => {
