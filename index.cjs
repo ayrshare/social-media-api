@@ -4,17 +4,23 @@ var got = require('got');
 
 const BASE_URL = "https://api.ayrshare.com/api";
 
-const preProcess = (data) => {
-  data.source = "npm";
-
-  return data;
+const withSource = (data) => {
+  if (data === null || typeof data !== "object") {
+    throw new TypeError("Cannot set 'source' without a request object");
+  }
+  return { ...data, source: "npm" };
 };
+
+// JSON.stringify ignores named array properties and calls toJSON on the
+// original object. Copying either as a plain record changes the wire format.
+const jsonBody = (data) =>
+  Array.isArray(data) || typeof data?.toJSON === "function" ? data : withSource(data);
 
 const doPost = (endpoint, data, headers) => {
   return got
     .post(`${BASE_URL}/${endpoint}`, {
       headers,
-      json: preProcess(data),
+      json: jsonBody(data),
       responseType: "json"
     })
     .then((res) => res.body)
@@ -31,7 +37,7 @@ const doDelete = (endpoint, data, headers) => {
   return got
     .delete(`${BASE_URL}/${endpoint}`, {
       headers,
-      json: preProcess(data),
+      json: jsonBody(data),
       responseType: "json"
     })
     .then((res) => res.body)
@@ -48,7 +54,7 @@ const doPut = (endpoint, data, headers) => {
   return got
     .put(`${BASE_URL}/${endpoint}`, {
       headers,
-      json: preProcess(data),
+      json: jsonBody(data),
       responseType: "json"
     })
     .then((res) => res.body)
@@ -76,7 +82,7 @@ const buildParams = (data) => {
 
 const doGet = (endpoint, headers, params) => {
   const url = `${BASE_URL}/${endpoint}?${
-    params ? buildParams(preProcess(params)) : "source=npm"
+    params ? buildParams(withSource(params)) : "source=npm"
   }`;
 
   return got

@@ -525,8 +525,7 @@ const runTransportSuite = (label, loadSDK) => {
     const SDK = await loadSDK();
     const calls = await withMockedGot("post", { status: "success" }, async () => {
       const s = new SDK("API_KEY").setTwitterOAuth2("cid", "csecret");
-      // Unchanged from 1.3.0: the SDK sets `source` on the body, so a missing
-      // body fails there, before any request is made.
+      // Missing bodies still fail before any request is made.
       for (const body of [undefined, null]) {
         assert.throws(() => s.generateJWT(body), {
           name: "TypeError",
