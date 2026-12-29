@@ -1,6 +1,10 @@
 # Changelog
 
-## [1.4.0] Unreleased
+## [1.4.1] 2026-12-29
+
+- Fixed: the SDK no longer changes the object you pass in. It used to add `source` to it, which overwrote your own `source` value and threw an error on frozen objects. If your object has its own `toJSON`, the SDK now sends exactly what that returns.
+
+## [1.4.0] 2026-12-09
 
 **What to do:** before March 31, 2027, replace `setTwitterByo(apiKey, apiSecret)` with `clearTwitterByo().setTwitterOAuth2(clientId, clientSecret)`, using the Client ID and Client Secret of the same X app. X turns OAuth 1.0a off for every app on that date, and X apps created on or after December 1, 2026 only have the OAuth 2.0 pair. The first request with only the OAuth 2.0 pair moves that X account to OAuth 2.0, and your other accounts linked with the same app move too, shortly after. Your users don't need to link X again. A request that still carries the API Key pair doesn't start a move. The README has the steps, including what to do if a move fails.
 
